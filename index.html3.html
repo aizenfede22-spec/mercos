@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#2b3a55">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="logo.jpg">
+<title>Merco - L'App des Commerçants</title>
+<style>
+:root{--rouge:#e4572e;--marine:#2b3a55;--vert:#2da66b;--fond:#f4f6f9;--ligne:#dde2ea;--doux:#6b7689}
+*{box-sizing:border-box}
+body{margin:0;font:16px/1.45 "Segoe UI",Roboto,Arial,sans-serif;background:var(--fond);color:var(--marine);padding-bottom:80px}
+.store{height:14px;background:repeating-linear-gradient(90deg,var(--rouge) 0 30px,#fff 30px 60px,var(--marine) 60px 90px,var(--rouge) 90px 120px)}
+header{background:var(--marine);color:#fff;padding:10px 14px;display:flex;align-items:center;gap:12px}
+header img{width:46px;height:46px;border-radius:10px;background:#fff;object-fit:cover}
+header b{font-size:1.25rem;letter-spacing:.5px}header small{display:block;opacity:.8}
+main{max-width:640px;margin:0 auto;padding:14px}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:#fff;border-top:1px solid var(--ligne)}
+nav button{flex:1;padding:14px 2px;border:0;background:none;font:inherit;font-size:.88rem;color:var(--doux)}
+nav button[aria-selected=true]{color:var(--rouge);font-weight:700;box-shadow:inset 0 -3px var(--rouge)}
+.c{background:#fff;border:1px solid var(--ligne);border-radius:8px;padding:12px;margin-bottom:10px}
+.l{display:flex;justify-content:space-between;gap:10px;align-items:baseline}
+.d{color:var(--doux);font-size:.86rem}.n{font-weight:700}.r{color:var(--rouge);font-weight:700}.v{color:var(--vert);font-weight:700}
+.g{font-size:1.3rem;font-weight:700}
+.gr{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+input,select{width:100%;min-height:46px;padding:10px;margin:3px 0 10px;border:1px solid var(--ligne);border-radius:6px;font:inherit;background:#fff;color:var(--marine)}
+label{font-size:.88rem;color:var(--doux)}
+.b{min-height:48px;padding:10px 16px;border:0;border-radius:8px;background:var(--rouge);color:#fff;font:inherit;font-weight:700;width:100%}
+.b.s{background:#fff;color:var(--marine);border:1px solid var(--marine);width:auto;min-height:40px;padding:6px 12px;font-weight:600;font-size:.9rem;margin:6px 6px 0 0}
+.b.vt{background:var(--vert)}
+h2{font-size:1.1rem;margin:16px 0 8px}
+.mini{width:52px;height:52px;border-radius:6px;object-fit:cover;background:var(--ligne)}
+.vide{text-align:center;color:var(--doux);padding:16px}
+.al{background:#fff3ee;border:1px solid var(--rouge);border-radius:8px;padding:10px;margin-bottom:10px}
+#sc{position:fixed;inset:0;background:#000d;z-index:9;display:none;flex-direction:column;align-items:center;justify-content:center;gap:12px}
+#sc video{width:90%;max-width:420px;border-radius:8px}
+:focus-visible{outline:3px solid var(--vert);outline-offset:2px}
+</style>
+</head>
+<body>
+<div class="store"></div>
+<header><img src="logo.jpg" alt="" onerror="this.style.display='none'"><div><b>MERCO</b><small>L'App des Commerçants</small></div></header>
+<main id="app"></main>
+<nav><button data-t="accueil">Accueil</button><button data-t="stock">Stock</button><button data-t="caisse">Caisse</button><button data-t="dettes">Dettes</button><button data-t="plus">Plus</button></nav>
+<div id="sc"><video id="vid" playsinline></video><button class="b s" onclick="stopScan()">Fermer</button></div>
+<script>
+const SB="https://oexbmtdlxwswkpackwjt.supabase.co",KEY="sb_publishable_TU8QM7wFjbc0EgGlcqWjaA_9V4jRg6r",TEL="224613570616",PRIX=15000,ESSAI=60;
+const vide=()=>({produits:[],ventes:[],dettes:[],depenses:[],fournisseurs:[],achats:[],rappels:[],maj:0,uid:""});
+let D=vide(),S=null,M=null,ETAT="";
+try{const s=JSON.parse(localStorage.getItem("merco")||"null");if(s)D=Object.assign(D,s);S=JSON.parse(localStorage.getItem("merco_s")||"null");M=JSON.parse(localStorage.getItem("merco_m")||"null")}catch(e){}
+let tp;
+const save=()=>{D.maj=Date.now();try{localStorage.setItem("merco",JSON.stringify(D))}catch(e){alert("Mémoire du téléphone pleine. Faites une sauvegarde.")}clearTimeout(tp);tp=setTimeout(push,2000)};
+let tab="accueil",sub="",filtre="",photoTmp="",codeTmp="";
+const $=s=>document.querySelector(s),uid=()=>String(Date.now()+Math.random());
+const gnf=n=>Math.round(n).toLocaleString("fr-FR")+" GNF";
+const esc=s=>String(s==null?"":s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const jour=d=>new Date(d).toLocaleDateString("fr-FR");
+const num=i=>parseFloat($(i).value)||0,txt=i=>$(i).value.trim();
+const fin=()=>M?Math.max(new Date(M.essai_debut).getTime()+ESSAI*864e5,M.actif_jusqua?new Date(M.actif_jusqua).getTime():0):Infinity,bloque=()=>Date.now()>fin(),jours=()=>Math.max(0,Math.ceil((fin()-Date.now())/864e5));
+const abonne=()=>M&&M.actif_jusqua&&new Date(M.actif_jusqua).getTime()>Date.now(),statut=()=>(abonne()?"Abonnement actif jusqu'au "+jour(M.actif_jusqua):"Essai gratuit : encore "+jours()+" jours")+(ETAT?" · "+ETAT:"");
+const wa=(tel,m)=>{tel=String(tel).replace(/\D/g,"");if(tel.length===9)tel="224"+tel;open("https://wa.me/"+tel+"?text="+encodeURIComponent(m))};
+
+document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>{tab=b.dataset.t;sub="";render()});
+function render(){
+ document.querySelectorAll("nav button").forEach(b=>b.setAttribute("aria-selected",b.dataset.t===tab));
+ if(!S){$("nav").style.display="none";$("#app").innerHTML=vAuth();return}
+ const lock=bloque();$("nav").style.display=lock?"none":"flex";
+ $("#app").innerHTML=lock?vVerrou():{accueil:vAccueil,stock:vStock,caisse:vCaisse,dettes:vDettes,plus:vPlus}[tab]();scrollTo(0,0)}
+
+/* ---------- Abonnement ---------- */
+function payer(){return `<div class="c"><p class="n">Abonnement : ${gnf(PRIX)} par mois</p>
+ <p>1. Envoyez ${gnf(PRIX)} par <b>Orange Money</b> ou <b>MTN MoMo</b> au <b>613 57 06 16</b>.<br>2. Envoyez la photo du reçu sur WhatsApp.<br>3. Vous recevez un code. Écrivez-le ici.</p>
+ <button class="b vt" onclick="wa(TEL,'Bonjour, voici ma preuve de paiement Merco.')">Envoyer la photo du reçu sur WhatsApp</button>
+ <label style="display:block;margin-top:12px">Code d'activation</label><input id="code" placeholder="MERCO-0000">
+ <button class="b" onclick="activer()">Activer pour 30 jours</button>
+ <p class="d" style="margin-bottom:0">Une question ? Écrivez à <a href="mailto:boubacadiall613@gmail.com">boubacadiall613@gmail.com</a></p></div>`}
+async function activer(){const c=txt("#code");if(!c)return alert("Écrivez le code.");try{await rest("/rest/v1/rpc/activer_code","POST",{c});await charger();alert("Abonnement activé pour 30 jours. Merci !");render();push()}catch(e){alert("Code incorrect, déjà utilisé, ou pas de connexion internet.")}}
+function vVerrou(){return `<div class="c"><p class="g">Votre essai gratuit est terminé</p><p>Vos données sont toujours dans le téléphone. Pour continuer :</p></div>${payer()}<button class="b s" onclick="deconnexion()">Se déconnecter</button>`}
+
+/* ---------- Accueil ---------- */
+function vAccueil(){
+ const n=new Date(),T=[["Aujourd'hui",new Date().setHours(0,0,0,0)],["7 derniers jours",Date.now()-7*864e5],["Ce mois",new Date(n.getFullYear(),n.getMonth(),1).getTime()]];
+ const som=(a,f,t)=>a.filter(x=>x.date>=t).reduce((s,x)=>s+f(x),0);
+ const due=D.rappels.filter(r=>!r.fait&&r.quand<=Date.now()),bas=D.produits.filter(p=>p.qte<=p.seuil);
+ const dc=D.dettes.filter(d=>d.sens==="client").reduce((a,d)=>a+d.reste,0),df=D.dettes.filter(d=>d.sens==="fournisseur").reduce((a,d)=>a+d.reste,0);
+ return `<div class="d" style="margin-bottom:8px">${statut()}</div>`+
+ due.map(r=>`<div class="al"><b>Rappel :</b> ${esc(r.texte)}<br><button class="b s" onclick="faitRappel('${r.id}')">C'est fait</button></div>`).join("")+
+ T.map(([nom,t])=>{const ca=som(D.ventes,v=>v.qte*v.prix,t),b=som(D.ventes,v=>v.qte*(v.prix-v.achat),t),dp=som(D.depenses,x=>x.montant,t);
+  return `<div class="c"><div class="d">${nom}</div><div class="l"><span>Ventes</span><span class="n">${gnf(ca)}</span></div><div class="l"><span>Dépenses</span><span>${gnf(dp)}</span></div><div class="l"><span>Bénéfice net</span><span class="${b-dp<0?"r":"v"} g">${gnf(b-dp)}</span></div></div>`}).join("")+
+ `<div class="gr"><div class="c"><div class="d">On me doit</div><div class="g">${gnf(dc)}</div></div><div class="c"><div class="d">Je dois</div><div class="g r">${gnf(df)}</div></div></div>
+ <div class="c"><div class="d">Valeur du stock</div><div class="g">${gnf(D.produits.reduce((a,p)=>a+p.qte*p.achat,0))}</div></div>
+ ${bas.length?`<h2>Bientôt épuisés</h2>`+bas.map(p=>`<div class="c l"><span class="n">${esc(p.nom)}</span><span class="r">reste ${p.qte}</span></div>`).join(""):""}`}
+
+/* ---------- Stock ---------- */
+function vStock(){
+ const cats=[...new Set(D.produits.map(p=>p.cat).filter(Boolean))].sort(),L=D.produits.filter(p=>!filtre||p.cat===filtre).sort((a,b)=>a.nom.localeCompare(b.nom));
+ return `<div class="c"><h2 style="margin-top:0">Ajouter un produit</h2>
+ <label>Nom</label><input id="pn"><label>Catégorie</label><input id="pc" list="cl" placeholder="Ex : Alimentation"><datalist id="cl">${cats.map(c=>`<option value="${esc(c)}">`).join("")}</datalist>
+ <div class="gr"><div><label>Prix d'achat</label><input id="pa" type="number" inputmode="numeric"></div><div><label>Prix de vente</label><input id="pv" type="number" inputmode="numeric"></div>
+ <div><label>Quantité</label><input id="pq" type="number" inputmode="numeric"></div><div><label>Alerte à</label><input id="ps" type="number" inputmode="numeric" value="3"></div></div>
+ <label>Code-barres (facultatif)</label><input id="pcb" inputmode="numeric"><button class="b s" onclick="scan(c=>{$('#pcb').value=c})">Scanner le code</button>
+ <label style="display:block;margin-top:8px">Photo du produit</label><input type="file" accept="image/*" capture="environment" onchange="prendrePhoto(this)" aria-label="Choisir une photo"><div id="ph" class="d"></div>
+ <button class="b" onclick="ajoutProduit()">Ajouter le produit</button></div>
+ <select onchange="filtre=this.value;render()" aria-label="Catégorie"><option value="">Toutes les catégories</option>${cats.map(c=>`<option ${c===filtre?"selected":""}>${esc(c)}</option>`).join("")}</select>
+ ${L.length?L.map(p=>`<div class="c"><div class="l"><span style="display:flex;gap:10px;align-items:center">${p.photo?`<img class="mini" src="${p.photo}" alt="">`:""}<span><span class="n">${esc(p.nom)}</span><br><span class="d">${esc(p.cat||"Sans catégorie")} · vente ${gnf(p.prix)}</span></span></span><span class="${p.qte<=p.seuil?"r":"n"}">${p.qte}</span></div>
+ <button class="b s" onclick="reappro('${p.id}')">Ajouter du stock</button><button class="b s" onclick="suppr('produits','${p.id}')">Supprimer</button></div>`).join(""):'<div class="vide">Aucun produit pour le moment.</div>'}`}
+function prendrePhoto(i){const f=i.files[0];if(!f)return;const im=new Image();im.onload=()=>{const r=160/Math.max(im.width,im.height),c=document.createElement("canvas");c.width=im.width*r;c.height=im.height*r;c.getContext("2d").drawImage(im,0,0,c.width,c.height);photoTmp=c.toDataURL("image/jpeg",.7);$("#ph").textContent="Photo ajoutée"};im.src=URL.createObjectURL(f)}
+function ajoutProduit(){const nom=txt("#pn");if(!nom)return alert("Écrivez le nom du produit.");
+ D.produits.push({id:uid(),nom,cat:txt("#pc"),achat:num("#pa"),prix:num("#pv"),qte:num("#pq"),seuil:num("#ps"),code:txt("#pcb"),photo:photoTmp});photoTmp="";save();render()}
+function reappro(id){const n=parseFloat(prompt("Combien de pièces ajoutées ?"));if(n>0){D.produits.find(p=>p.id===id).qte+=n;save();render()}}
+function suppr(k,id){if(confirm("Supprimer ?")){D[k]=D[k].filter(x=>x.id!==id);save();render()}}
+
+/* ---------- Scanner ---------- */
+let flux=null,boucle=0;
+async function scan(cb){if(!("BarcodeDetector"in window))return alert("Le scanner ne marche pas sur ce téléphone. Écrivez le code à la main.");
+ try{flux=await navigator.mediaDevices.getUserMedia({video:{facingMode:"environment"}})}catch(e){return alert("Autorisez l'appareil photo pour scanner.")}
+ const v=$("#vid"),det=new BarcodeDetector();v.srcObject=flux;await v.play();$("#sc").style.display="flex";
+ boucle=setInterval(async()=>{try{const r=await det.detect(v);if(r.length){const c=r[0].rawValue;stopScan();cb(c)}}catch(e){}},400)}
+function stopScan(){clearInterval(boucle);if(flux)flux.getTracks().forEach(t=>t.stop());$("#sc").style.display="none"}
+
+/* ---------- Caisse ---------- */
+function vCaisse(){
+ const r=[...D.ventes].reverse().slice(0,25);
+ return `<div class="c"><h2 style="margin-top:0">Nouvelle vente</h2>${D.produits.length?
+ `<select id="vp" aria-label="Produit">${D.produits.map(p=>`<option value="${p.id}">${esc(p.nom)} (${p.qte})</option>`).join("")}</select>
+ <button class="b s" onclick="scan(c=>{const p=D.produits.find(x=>x.code===c);p?$('#vp').value=p.id:alert('Produit inconnu')})">Scanner le produit</button>
+ <label style="display:block;margin-top:8px">Quantité</label><input id="vq" type="number" inputmode="numeric" value="1">
+ <label>Montant payé maintenant (vide = tout payé)</label><input id="vm" type="number" inputmode="numeric">
+ <label>Si crédit : nom du client</label><input id="vc"><label>Téléphone du client</label><input id="vt" type="tel" inputmode="tel">
+ <button class="b vt" onclick="vendre()">Enregistrer la vente</button>`:'<div class="vide">Ajoutez d\'abord des produits dans Stock.</div>'}</div>
+ <h2>Dernières ventes</h2>${r.length?r.map(v=>`<div class="c l"><span><span class="n">${esc(v.nom)}</span> × ${v.qte}<br><span class="d">${jour(v.date)}${v.client?" · "+esc(v.client):""}</span></span><span class="n">${gnf(v.qte*v.prix)}</span></div>`).join(""):'<div class="vide">Aucune vente.</div>'}`}
+function vendre(){const p=D.produits.find(x=>x.id===$("#vp").value),q=num("#vq");if(!p||q<=0)return alert("Quantité invalide.");
+ if(q>p.qte&&!confirm("Il en reste "+p.qte+". Continuer ?"))return;
+ const total=q*p.prix,mv=$("#vm").value,paye=mv===""?total:Math.min(parseFloat(mv)||0,total),client=txt("#vc");
+ if(paye<total&&!client)return alert("Écrivez le nom du client pour noter la dette.");
+ p.qte-=q;D.ventes.push({id:uid(),date:Date.now(),nom:p.nom,qte:q,prix:p.prix,achat:p.achat,client});
+ if(paye<total)D.dettes.push({id:uid(),sens:"client",nom:client,tel:txt("#vt"),motif:p.nom+" × "+q,reste:total-paye,date:Date.now()});save();render()}
+
+/* ---------- Dettes ---------- */
+function vDettes(){
+ const bloc=(s,t)=>{const l=D.dettes.filter(d=>d.sens===s&&d.reste>0);return `<h2>${t} : ${gnf(l.reduce((a,d)=>a+d.reste,0))}</h2>`+(l.length?l.map(d=>`<div class="c"><div class="l"><span class="n">${esc(d.nom)}</span><span class="${s==="client"?"n":"r"}">${gnf(d.reste)}</span></div><div class="d">${esc(d.motif||"")} · ${jour(d.date)}</div>
+ <button class="b s" onclick="paiement('${d.id}')">${s==="client"?"Paiement reçu":"J'ai payé"}</button>${s==="client"&&d.tel?`<button class="b s" onclick="relance('${d.id}')">Rappel WhatsApp</button><a class="b s" style="display:inline-block;text-decoration:none;line-height:26px" href="sms:${esc(d.tel)}?body=${encodeURIComponent("Bonjour "+d.nom+", petit rappel : il reste "+gnf(d.reste)+" à régler. Merci !")}">Rappel SMS</a>`:""}</div>`).join(""):'<div class="vide">Rien ici.</div>')};
+ return `<div class="c"><h2 style="margin-top:0">Noter une dette</h2><select id="ds"><option value="client">Un client me doit</option><option value="fournisseur">Je dois à un fournisseur</option></select>
+ <label>Nom</label><input id="dn"><label>Téléphone (pour les rappels)</label><input id="dtel" type="tel" inputmode="tel"><label>Pour quoi ?</label><input id="dm"><label>Montant</label><input id="dt" type="number" inputmode="numeric">
+ <button class="b" onclick="ajoutDette()">Enregistrer</button></div>${bloc("client","On me doit")}${bloc("fournisseur","Je dois")}`}
+function ajoutDette(){const nom=txt("#dn"),t=num("#dt");if(!nom||t<=0)return alert("Écrivez le nom et le montant.");D.dettes.push({id:uid(),sens:$("#ds").value,nom,tel:txt("#dtel"),motif:txt("#dm"),reste:t,date:Date.now()});save();render()}
+function paiement(id){const d=D.dettes.find(x=>x.id===id),n=parseFloat(prompt("Montant payé (reste "+gnf(d.reste)+")"));if(n>0){d.reste=Math.max(0,d.reste-n);save();render()}}
+function relance(id){const d=D.dettes.find(x=>x.id===id);wa(d.tel,"Bonjour "+d.nom+", petit rappel amical : il reste "+gnf(d.reste)+" à régler. Merci !")}
+
+/* ---------- Plus ---------- */
+function vPlus(){
+ const M=[["achats","Liste d'achats"],["fourn","Fournisseurs"],["dep","Dépenses"],["rap","Rappels"],["calc","Calcul du prix"],["abo","Abonnement"],["compte","Mon compte"],["cond","Conditions d'utilisation"],["save","Sauvegarde"]];
+ if(!sub)return M.map(([k,t])=>`<button class="b s" style="width:100%;margin:0 0 10px;min-height:54px;text-align:left" onclick="sub='${k}';render()">${t}</button>`).join("");
+ return `<button class="b s" onclick="sub='';render()">Retour</button>`+({achats:vAchats,fourn:vFourn,dep:vDep,rap:vRap,calc:vCalc,abo:payer,save:vSave,compte:vCompte,cond:()=>`<div class="c">${condHtml()}</div>`}[sub])()}
+
+function vAchats(){const t=D.achats.reduce((a,x)=>a+x.qte*x.cout,0);
+ return `<div class="c"><h2 style="margin-top:0">Liste d'achats</h2><label>Produit</label><input id="an"><div class="gr"><div><label>Quantité</label><input id="aq" type="number" inputmode="numeric" value="1"></div><div><label>Prix unitaire</label><input id="ac" type="number" inputmode="numeric"></div></div>
+ <button class="b" onclick="ajoutAchat()">Ajouter à la liste</button><button class="b s" onclick="achatsBas()">Ajouter les produits presque épuisés</button></div>
+ <div class="c l"><span>Total prévu</span><span class="g">${gnf(t)}</span></div>
+ ${D.achats.map(a=>`<div class="c l"><label style="display:flex;gap:10px;align-items:center;color:inherit;font-size:1rem"><input type="checkbox" style="width:26px;min-height:26px;margin:0" ${a.pris?"checked":""} onchange="cocher('${a.id}')"><span style="${a.pris?"text-decoration:line-through;opacity:.5":""}">${esc(a.nom)} × ${a.qte}</span></label><span>${gnf(a.qte*a.cout)} <button class="b s" onclick="suppr('achats','${a.id}')" style="margin:0">X</button></span></div>`).join("")||'<div class="vide">Liste vide.</div>'}`}
+function ajoutAchat(){const nom=txt("#an");if(!nom)return alert("Écrivez le produit.");D.achats.push({id:uid(),nom,qte:num("#aq")||1,cout:num("#ac"),pris:false});save();render()}
+function achatsBas(){D.produits.filter(p=>p.qte<=p.seuil&&!D.achats.some(a=>a.nom===p.nom)).forEach(p=>D.achats.push({id:uid(),nom:p.nom,qte:Math.max(p.seuil*2-p.qte,1),cout:p.achat,pris:false}));save();render()}
+function cocher(id){const a=D.achats.find(x=>x.id===id);a.pris=!a.pris;save();render()}
+
+function vFourn(){return `<div class="c"><h2 style="margin-top:0">Nouveau fournisseur</h2><label>Nom</label><input id="fn"><label>Téléphone</label><input id="ft" type="tel" inputmode="tel"><label>Ce qu'il vend</label><input id="fp"><button class="b" onclick="ajoutFourn()">Enregistrer</button></div>
+ ${D.fournisseurs.map(f=>`<div class="c"><div class="n">${esc(f.nom)}</div><div class="d">${esc(f.produits)} · ${esc(f.tel)}</div><a class="b s" style="display:inline-block;text-decoration:none;line-height:26px" href="tel:${esc(f.tel)}">Appeler</a><button class="b s" onclick="wa('${esc(f.tel)}','Bonjour ${esc(f.nom)}, je voudrais passer une commande.')">WhatsApp</button><button class="b s" onclick="suppr('fournisseurs','${f.id}')">Supprimer</button></div>`).join("")||'<div class="vide">Aucun fournisseur.</div>'}`}
+function ajoutFourn(){const nom=txt("#fn");if(!nom)return alert("Écrivez le nom.");D.fournisseurs.push({id:uid(),nom,tel:txt("#ft"),produits:txt("#fp")});save();render()}
+
+function vDep(){return `<div class="c"><h2 style="margin-top:0">Nouvelle dépense</h2><label>Pour quoi ? (loyer, transport, facture…)</label><input id="en"><label>Montant</label><input id="em" type="number" inputmode="numeric"><button class="b" onclick="ajoutDep()">Enregistrer</button></div>
+ ${[...D.depenses].reverse().slice(0,25).map(d=>`<div class="c l"><span><span class="n">${esc(d.nom)}</span><br><span class="d">${jour(d.date)}</span></span><span>${gnf(d.montant)} <button class="b s" style="margin:0" onclick="suppr('depenses','${d.id}')">X</button></span></div>`).join("")||'<div class="vide">Aucune dépense.</div>'}`}
+function ajoutDep(){const nom=txt("#en"),m=num("#em");if(!nom||m<=0)return alert("Écrivez le motif et le montant.");D.depenses.push({id:uid(),date:Date.now(),nom,montant:m});save();render()}
+
+function vRap(){return `<div class="c"><h2 style="margin-top:0">Nouveau rappel</h2><label>Quoi ?</label><input id="rt" placeholder="Ex : appeler le fournisseur"><label>Quand ?</label><input id="rq" type="datetime-local"><button class="b" onclick="ajoutRappel()">Enregistrer le rappel</button>
+ <p class="d">La notification s'affiche quand Merco est ouverte. Sinon, le rappel apparaît en haut de l'accueil à votre prochaine visite.</p></div>
+ ${[...D.rappels].sort((a,b)=>a.quand-b.quand).map(r=>`<div class="c l"><span class="${r.fait?"d":"n"}">${esc(r.texte)}<br><span class="d">${new Date(r.quand).toLocaleString("fr-FR")}</span></span><button class="b s" style="margin:0" onclick="suppr('rappels','${r.id}')">X</button></div>`).join("")||'<div class="vide">Aucun rappel.</div>'}`}
+function ajoutRappel(){const t=txt("#rt"),q=new Date($("#rq").value).getTime();if(!t||!q)return alert("Écrivez le rappel et la date.");
+ if("Notification"in window&&Notification.permission==="default")Notification.requestPermission();D.rappels.push({id:uid(),texte:t,quand:q,fait:false});save();render()}
+function faitRappel(id){D.rappels.find(r=>r.id===id).fait=true;save();render()}
+setInterval(()=>{D.rappels.forEach(r=>{if(!r.fait&&!r.notif&&r.quand<=Date.now()){r.notif=1;save();if("Notification"in window&&Notification.permission==="granted")new Notification("Merco : rappel",{body:r.texte,icon:"logo.jpg"});if(tab==="accueil")render()}})},30000);
+
+function vCalc(){return `<div class="c"><h2 style="margin-top:0">Calcul du prix de vente</h2><label>Prix d'achat</label><input id="k1" type="number" inputmode="numeric" oninput="calc()"><label>Transport et frais</label><input id="k2" type="number" inputmode="numeric" oninput="calc()"><label>Marge voulue (%)</label><input id="k3" type="number" inputmode="numeric" value="20" oninput="calc()">
+ <div class="d">Prix de vente conseillé</div><div class="g v" id="kr">0 GNF</div><div class="d" id="kb"></div></div>`}
+function calc(){const c=num("#k1")+num("#k2"),p=c*(1+num("#k3")/100);$("#kr").textContent=gnf(Math.ceil(p/100)*100);$("#kb").textContent="Bénéfice par pièce : "+gnf(p-c)}
+
+function vSave(){return `<div class="c"><p class="d">Les données restent dans ce téléphone. Faites une sauvegarde de temps en temps.</p><button class="b" onclick="exporter()">Faire une sauvegarde</button>
+ <label style="display:block;margin-top:12px">Restaurer une sauvegarde</label><input type="file" accept=".json" onchange="importer(this)" aria-label="Choisir la sauvegarde"></div>`}
+function exporter(){const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(D)],{type:"application/json"}));a.download="sauvegarde-merco.json";a.click()}
+function importer(i){const f=i.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{try{const x=JSON.parse(r.result);if(!x.produits)throw 0;D=Object.assign(D,x);save();render();alert("Sauvegarde restaurée.")}catch(e){alert("Sauvegarde non valide.")}};r.readAsText(f)}
+
+if("serviceWorker"in navigator)navigator.serviceWorker.register("sw.js").catch(()=>{});
+/* ---------- Compte et synchronisation ---------- */
+const mail=v=>{v=v.trim().toLowerCase();if(v.includes("@"))return v;let n=v.replace(/\D/g,"");if(n.length===9)n="224"+n;return n+"@merco.gn"};
+function condHtml(){return `<div class="d" style="line-height:1.55">
+<p class="n" style="color:var(--marine)">Conditions d'utilisation de Merco</p><p>Dernière mise à jour : 19 décembre 2026</p>
+<p><b>1. Le service.</b> Merco est une application d'organisation pour commerçants : stock, ventes, dépenses, dettes et rappels. Ce n'est pas un logiciel de comptabilité officielle, ni un conseil financier ou juridique.</p>
+<p><b>2. Votre compte.</b> Vous êtes responsable de votre code secret : ne le partagez pas. Un compte est prévu pour un seul commerçant. Les informations que vous donnez doivent être exactes.</p>
+<p><b>3. Essai et abonnement.</b> Les 2 premiers mois sont gratuits, à partir de la création du compte. Ensuite, l'abonnement coûte ${gnf(PRIX)} par mois, payé par Orange Money ou MTN MoMo au 613 57 06 16. Après paiement, envoyez la photo du reçu sur WhatsApp : vous recevez un code qui active l'application pour 30 jours. Un paiement n'est pas remboursé une fois le code activé, sauf erreur de notre part. Le prix peut changer, avec un avertissement à l'avance.</p>
+<p><b>4. Fin de l'abonnement.</b> Si l'abonnement n'est pas renouvelé, l'accès à l'application est bloqué et la sauvegarde en ligne s'arrête. Vos données restent dans votre téléphone et se retrouvent dès que vous réactivez l'abonnement.</p>
+<p><b>5. Vos données.</b> Les produits, ventes, dettes et autres informations que vous saisissez vous appartiennent. Elles sont gardées dans votre téléphone et sauvegardées en ligne sur des serveurs sécurisés (Supabase). Nous ne les vendons pas et ne les partageons pas. Vous êtes responsable des informations de vos clients (noms, téléphones) que vous enregistrez. Les rappels par WhatsApp ou SMS partent de votre propre téléphone.</p>
+<p><b>6. Sauvegardes.</b> Faites une sauvegarde de temps en temps (menu Plus, puis Sauvegarde). Nous ne pouvons pas garantir qu'aucune donnée ne sera perdue en cas de panne, de téléphone perdu ou d'erreur.</p>
+<p><b>7. Limites de responsabilité.</b> Merco est fournie telle quelle, sans garantie de fonctionnement sans interruption. Vérifiez vos chiffres. Nous ne sommes pas responsables des pertes de vente, des erreurs de calcul ou des décisions prises à partir de l'application.</p>
+<p><b>8. Usage interdit.</b> Il est interdit d'utiliser Merco pour une activité illégale, de contourner l'abonnement ou d'essayer d'accéder aux données d'un autre commerçant. Un compte peut être suspendu dans ces cas.</p>
+<p><b>9. Changements.</b> Ces conditions peuvent changer. Continuer à utiliser Merco après un changement veut dire que vous l'acceptez.</p>
+<p><b>10. Contact.</b> boubacadiall613@gmail.com, ou WhatsApp au 613 57 06 16.</p></div>`}
+function vAuth(){return `<div class="c"><h2 style="margin-top:0">Bienvenue sur Merco</h2><p class="d">Créez votre compte : 2 mois gratuits, sans paiement.</p><label>Téléphone ou email</label><input id="au" autocomplete="username"><label>Code secret (6 chiffres minimum)</label><input id="ap" type="password" inputmode="numeric" autocomplete="current-password" placeholder="Ex : 482913"><p class="d" style="margin:-4px 0 10px">Vous le tapez une seule fois : le téléphone reste connecté ensuite.</p><p class="d" style="margin:0 0 10px">En créant un compte, vous acceptez les <a href="#" onclick="document.getElementById('cg').open=true;document.getElementById('cg').scrollIntoView();return false">conditions d'utilisation</a>.</p><button class="b" onclick="connexion('login')">Se connecter</button><button class="b s" style="width:100%;margin-top:10px" onclick="connexion('signup')">Créer mon compte</button><button class="b s" style="width:100%;margin-top:10px" onclick="oublie()">Code secret oublié ?</button></div><details class="c" id="cg"><summary class="n">Conditions d'utilisation</summary>${condHtml()}</details>`}
+function oublie(){const u=txt("#au");if(!u)return alert("Écrivez d'abord votre téléphone ou email dans la case ci-dessus.");wa(TEL,"Bonjour, j'ai oublié mon code secret Merco. Mon identifiant : "+u)}
+async function changerMdp(){const p=prompt("Nouveau code secret (6 chiffres minimum)");if(!p)return;if(p.length<6)return alert("Code secret trop court.");try{const r=await fetch(SB+"/auth/v1/user",{method:"PUT",headers:{apikey:KEY,Authorization:"Bearer "+await jeton(),"Content-Type":"application/json"},body:JSON.stringify({password:p})});if(!r.ok)throw 0;alert("Code secret changé.")}catch(e){alert("Impossible pour le moment. Vérifiez votre connexion.")}}
+function poserSession(j){S={at:j.access_token,rt:j.refresh_token,exp:Date.now()+(j.expires_in||3600)*1000,uid:j.user.id,id:j.user.email};localStorage.setItem("merco_s",JSON.stringify(S))}
+async function jeton(){if(S.exp-Date.now()>60000)return S.at;const r=await fetch(SB+"/auth/v1/token?grant_type=refresh_token",{method:"POST",headers:{apikey:KEY,"Content-Type":"application/json"},body:JSON.stringify({refresh_token:S.rt})});const j=await r.json();if(!r.ok||!j.access_token)throw new Error("session");poserSession(j);return S.at}
+async function rest(p,m="GET",b,h={}){const r=await fetch(SB+p,{method:m,headers:Object.assign({apikey:KEY,Authorization:"Bearer "+await jeton(),"Content-Type":"application/json"},h),body:b?JSON.stringify(b):undefined});if(!r.ok)throw new Error(r.status);return r.status===204?null:r.json().catch(()=>null)}
+async function connexion(m){const u=txt("#au"),p=$("#ap").value;if(!u||p.length<6)return alert("Écrivez votre téléphone ou email, et un code secret de 6 chiffres minimum.");
+ if(!navigator.onLine)return alert("Il faut internet pour se connecter la première fois.");
+ try{const r=await fetch(SB+"/auth/v1/"+(m==="signup"?"signup":"token?grant_type=password"),{method:"POST",headers:{apikey:KEY,"Content-Type":"application/json"},body:JSON.stringify({email:mail(u),password:p})});const j=await r.json();
+ if(!r.ok||!j.access_token)throw new Error(j.msg||j.error_description||j.message||"Compte créé : confirmez votre email puis connectez-vous.");
+ poserSession(j);if(D.uid!==S.uid){D=Object.assign(vide(),{uid:S.uid});localStorage.setItem("merco",JSON.stringify(D))}
+ await sync(true);render()}catch(e){alert("Échec : "+(/already|registered/i.test(e.message)?"ce compte existe déjà, connectez-vous.":/invalid|credentials/i.test(e.message)?"identifiant ou code secret incorrect.":e.message))}}
+function deconnexion(){if(!confirm("Se déconnecter ?"))return;S=null;M=null;localStorage.removeItem("merco_s");localStorage.removeItem("merco_m");render()}
+async function charger(){const r=await rest("/rest/v1/merchants?select=essai_debut,actif_jusqua");if(r&&r[0]){M=r[0];localStorage.setItem("merco_m",JSON.stringify(M))}}
+async function push(){if(!S||!navigator.onLine)return;try{await rest("/rest/v1/donnees?on_conflict=merchant_id","POST",{merchant_id:S.uid,contenu:D,maj:new Date().toISOString()},{Prefer:"resolution=merge-duplicates"});ETAT="Données sauvegardées en ligne"}catch(e){ETAT=e.message==="403"?"Abonnement terminé : données non envoyées":"En attente de connexion"}}
+async function sync(force){if(!S||!navigator.onLine)return;const av=bloque();let tire=false;
+ try{await charger();const r=await rest("/rest/v1/donnees?select=contenu&merchant_id=eq."+S.uid);
+  if(r&&r.length){const c=r[0].contenu||{};if((c.maj||0)>(D.maj||0)){D=Object.assign(vide(),c,{uid:S.uid});localStorage.setItem("merco",JSON.stringify(D));tire=true}else if((D.maj||0)>(c.maj||0))await push()}
+  else await push();ETAT="Données à jour"}
+ catch(e){if(e.message==="session"){S=null;localStorage.removeItem("merco_s");render();return}ETAT="En attente de connexion"}
+ if(force||tire||bloque()!==av)render()}
+function vCompte(){return `<div class="c"><div class="d">Compte</div><p class="n">${esc(S.id.replace(/@merco\.gn$/,""))}</p><p class="d">${statut()}</p><button class="b vt" onclick="sync(true)">Synchroniser maintenant</button><button class="b s" style="margin-top:10px" onclick="changerMdp()">Changer mon code secret</button><button class="b s" style="margin-top:10px" onclick="deconnexion()">Se déconnecter</button></div>`}
+render();sync();addEventListener("online",()=>sync());
+</script>
+</body>
+</html>
